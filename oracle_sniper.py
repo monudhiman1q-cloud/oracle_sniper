@@ -286,6 +286,25 @@ def sleep_before_retry(seconds, deadline, attempt):
     return True
 
 
+def call_with_retry(fn, label, attempts=5):
+    """Retry transient 429/5xx/network errors during startup OCI lookups."""
+    for try_num in range(1, attempts + 1):
+        try:
+            return fn()
+        except oci.exceptions.ServiceError as err:
+            transient = err.status == 429 or (err.status is not None and err.status >= 500)
+            if not transient or try_num == attempts:
+                raise
+            delay = RETRY_INTERVAL if err.status == 429 else min(15 * try_num, 60)
+            log(f"{label}: temporary OCI error ({describe_error(err)}) - retrying in {delay}s")
+        except (oci.exceptions.RequestException, OSError) as err:
+            if try_num == attempts:
+                raise
+            delay = min(15 * try_num, 60)
+            log(f"{label}: network error ({type(err).__name__}) - retrying in {delay}s")
+        time.sleep(delay)
+
+
 def effective_run_minutes():
     """Return per-run duration in minutes (0 = unlimited locally; capped on GitHub)."""
     if IN_GITHUB and (RAW_RUN_MINUTES <= 0 or RAW_RUN_MINUTES > MAX_GITHUB_RUN_MINUTES):
@@ -307,14 +326,14 @@ def run():
     compute = oci.core.ComputeClient(OCI_CONFIG)
     network = oci.core.VirtualNetworkClient(OCI_CONFIG)
 
-    if find_existing_instance(compute):
+    if call_with_retry(lambda: find_existing_instance(compute), "Checking existing instances"):
         log("Instance already exists. Nothing to do.")
         set_github_output("done", "true")
         return
 
-    ad = pick_availability_domain(identity)
-    subnet_id = pick_subnet(network)
-    image_id = pick_image(compute)
+    ad = call_with_retry(lambda: pick_availability_domain(identity), "Fetching availability domain")
+    subnet_id = call_with_retry(lambda: pick_subnet(network), "Fetching public subnet")
+    image_id = call_with_retry(lambda: pick_image(compute), "Fetching OS image")
     sizes = ", ".join(f"{o:g} OCPU/{m:g} GB" for o, m in SHAPE_CONFIGS) if IS_FLEX else "fixed size"
     run_minutes = effective_run_minutes()
     duration_label = f"{run_minutes:g} min" if run_minutes > 0 else "unlimited"

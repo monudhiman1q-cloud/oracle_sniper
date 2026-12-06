@@ -148,16 +148,7 @@ export SSH_PUBLIC_KEY="$(cat oci_ssh.pub)"
 # Locally, RUN_MINUTES defaults to 0 (loops non-stop until an instance is created)
 python oracle_sniper.py
 ```
----
 
-## About the Creator
-
-Built and maintained by **[GhostDevExplains](https://www.youtube.com/@ghostdevexplains)**.
-
-Subscribe for more tutorials on cloud computing, AI development tools, automation, and developer resources.
-
-**YouTube:** https://www.youtube.com/@ghostdevexplains
-**Website:** https://www.ghostdevexplains.com
 ---
 
 ## Disclaimer
